@@ -648,7 +648,7 @@ impl IdJagResponse {
             message,
         };
         if self.issued_token_type != ID_JAG_TOKEN_TYPE
-            || self.token_type != "N_A"
+            || !self.token_type.eq_ignore_ascii_case("N_A")
             || self.refresh_token.is_some()
         {
             return Err(invalid("unsupported ID-JAG token type or refresh token"));
@@ -680,7 +680,7 @@ impl IdJagResponse {
         }
         if header.alg.trim().is_empty()
             || header.alg.eq_ignore_ascii_case("none")
-            || header.typ.as_deref() != Some("oauth-id-jag+jwt")
+            || !is_id_jag_typ(header.typ.as_deref())
             || claims.iss != request.idp.issuer
             || !claims.aud.is_exact(&request.resource_as.issuer)
             || claims.client_id != request.resource_as.client_id
@@ -727,6 +727,16 @@ impl IdJagResponse {
         }
         Ok((granted.into_iter().map(str::to_owned).collect(), claims.exp))
     }
+}
+
+// RFC 7515 §4.1.9: media types are case-insensitive, and omitting the
+// "application/" prefix is recommended for producers while recipients treat
+// values without '/' as having "application/" prepended.
+fn is_id_jag_typ(typ: Option<&str>) -> bool {
+    typ.is_some_and(|typ| {
+        typ.eq_ignore_ascii_case("oauth-id-jag+jwt")
+            || typ.eq_ignore_ascii_case("application/oauth-id-jag+jwt")
+    })
 }
 
 fn parse_scope(scope: &str) -> Option<HashSet<&str>> {

@@ -306,11 +306,24 @@ async fn invalid_jags_never_escape_validation() {
     }
     for header in [
         json!({"alg":"ES256","typ":"JWT"}),
+        json!({"alg":"ES256","typ":"jwt"}),
+        json!({"alg":"ES256","typ":"application/jwt"}),
+        json!({"alg":"ES256","typ":"at+jwt"}),
+        json!({"alg":"ES256","typ":"application/at+jwt"}),
+        json!({"alg":"ES256","typ":""}),
+        json!({"alg":"ES256","typ":" oauth-id-jag+jwt "}),
+        json!({"alg":"ES256","typ":"text/oauth-id-jag+jwt"}),
+        json!({"alg":"ES256","typ":"application/oauth-id-jag+jwt;charset=utf-8"}),
         json!({"alg":"ES256"}),
         json!({"alg":"none","typ":"oauth-id-jag+jwt"}),
     ] {
         let mut response = jag(&original);
         response["access_token"] = json!(jwt(header, &original));
+        cases.push(response);
+    }
+    for token_type in ["", "N-A", "N_A "] {
+        let mut response = jag(&original);
+        response["token_type"] = json!(token_type);
         cases.push(response);
     }
     let invalid = json!({"issued_token_type":"Bearer","token_type":"Bearer",
@@ -333,6 +346,38 @@ async fn invalid_jags_never_escape_validation() {
             result,
             Err(EmaError::InvalidResponse { stage: Idp, .. })
         ));
+    }
+}
+
+#[tokio::test]
+async fn id_jag_typ_and_token_type_follow_rfc_matching_rules() {
+    let original = claims();
+    for typ in [
+        "oauth-id-jag+jwt",
+        "OAUTH-ID-JAG+JWT",
+        "OAuth-ID-JAG+JWT",
+        "application/oauth-id-jag+jwt",
+        "APPLICATION/OAUTH-ID-JAG+JWT",
+        "Application/OAuth-ID-JAG+JWT",
+    ] {
+        let mut response = jag(&original);
+        response["access_token"] = json!(jwt(json!({"alg":"ES256","typ":typ}), &original));
+        assert!(
+            exchange(&MockHttp::new(200, response), "files.read")
+                .await
+                .is_ok(),
+            "expected valid ID-JAG typ {typ:?} to be accepted"
+        );
+    }
+    for token_type in ["N_A", "n_a", "N_a", "n_A"] {
+        let mut response = jag(&original);
+        response["token_type"] = json!(token_type);
+        assert!(
+            exchange(&MockHttp::new(200, response), "files.read")
+                .await
+                .is_ok(),
+            "expected valid ID-JAG token_type {token_type:?} to be accepted"
+        );
     }
 }
 
